@@ -1,0 +1,49 @@
+{
+  "service": {
+    "name": "textile_loom_select",
+    "host": "0.0.0.0",
+    "port": 8000,
+    "db_path": ":memory:"
+  },
+  "craft_defaults": {
+    "active_rule_epoch": 1,
+    "eval_horizon_ts": 1800000000,
+    "calibration_cutoff_ts": 1750000000,
+    "liquor_ratio_target": 8.0,
+    "yarn_count_weight": 0.42,
+    "gsm_weight": 0.33,
+    "liquor_weight": 0.25,
+    "tension_mad_threshold": 3.5,
+    "outlier_damping_floor": 0.15,
+    "max_step_norm": 12.0,
+    "decay_rate": 0.92,
+    "softmax_temperature": 1.25,
+    "std_floor": 1e-9
+  },
+  "machine_catalog": [
+    {
+      "machine_model": "AJL-9100-AirJet",
+      "craft_stage": "WEAVING",
+      "max_reed_cm": 340,
+      "nominal_tension_cn": 42.0
+    },
+    {
+      "machine_model": "AJL-7200-Dobby",
+      "craft_stage": "WEAVING",
+      "max_reed_cm": 230,
+      "nominal_tension_cn": 38.0
+    },
+    {
+      "machine_model": "HTD-600-Overflow",
+      "craft_stage": "DYEING",
+      "max_reed_cm": 0,
+      "nominal_tension_cn": 26.0
+    },
+    {
+      "machine_model": "HTD-1200-JetVat",
+      "craft_stage": "DYEING",
+      "max_reed_cm": 0,
+      "nominal_tension_cn": 30.0
+    }
+  ]
+}

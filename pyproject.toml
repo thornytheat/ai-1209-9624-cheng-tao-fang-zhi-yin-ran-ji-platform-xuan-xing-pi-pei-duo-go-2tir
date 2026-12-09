@@ -1,0 +1,13 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "textile-loom-select"
+version = "0.1.0"
+description = "Air-jet loom and high-temperature overflow dye-vat selection engine across craft shards"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+textile-loom-select = "textile_loom_select.cli:main"
