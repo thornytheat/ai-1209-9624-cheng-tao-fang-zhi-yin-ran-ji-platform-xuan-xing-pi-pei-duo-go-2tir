@@ -267,15 +267,44 @@ class MillOrderWalLedger:
                 )
 
             now_ts = int(time.time())
-            self._conn.execute(
-                """
-                INSERT INTO order_shards (
-                    shard_id, idempotency_key, payload_hash, order_id,
-                    rule_epoch, status, payload_json, committed_ts
-                ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-                """,
-                (shard_id, idempotency_key, payload_hash, order_id, rule_epoch, payload_json, now_ts),
-            )
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO order_shards (
+                        shard_id, idempotency_key, payload_hash, order_id,
+                        rule_epoch, status, payload_json, committed_ts
+                    ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                    """,
+                    (shard_id, idempotency_key, payload_hash, order_id, rule_epoch, payload_json, now_ts),
+                )
+            except sqlite3.IntegrityError:
+                # 同片重试可能沿用 shard_id 但更换幂等键（或并发下幂等键竞争）：
+                # 以已落盘的同一分片/同一载荷为准，返回幂等回执，绝不重复累积。
+                existing_by_key = self._conn.execute(
+                    "SELECT shard_id, idempotency_key, payload_hash, rule_epoch FROM order_shards WHERE idempotency_key = ?",
+                    (idempotency_key,),
+                ).fetchone()
+                existing_by_shard = self._conn.execute(
+                    "SELECT shard_id, idempotency_key, payload_hash, rule_epoch FROM order_shards WHERE shard_id = ?",
+                    (shard_id,),
+                ).fetchone()
+                existing = existing_by_key or existing_by_shard
+                if existing is None:
+                    raise
+                if existing["payload_hash"] != payload_hash:
+                    raise IdempotencyConflictError(
+                        f"分片 {shard_id} 的重试载荷与已提交内容哈希冲突"
+                    )
+                self._conn.execute("COMMIT;")
+                return ShardCommitReceipt(
+                    shard_id=str(existing["shard_id"]),
+                    idempotency_key=str(existing["idempotency_key"]),
+                    rule_epoch=int(existing["rule_epoch"]),
+                    lock_rev=lock_rev,
+                    record_count=len(records),
+                    deduplicated=True,
+                    payload_hash=payload_hash,
+                )
             new_rev = lock_rev + 1
             if board is not None:
                 for entry in board.entries:

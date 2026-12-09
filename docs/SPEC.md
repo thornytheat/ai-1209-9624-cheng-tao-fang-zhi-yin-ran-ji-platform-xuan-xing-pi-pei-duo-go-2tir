@@ -34,4 +34,12 @@
 - `order_shards(shard_id PK, idempotency_key UNIQUE, payload_hash, order_id, rule_epoch, status, payload_json, committed_ts)`
 - `ranking_snapshots(snapshot_id PK, rule_epoch, lock_rev, machine_model, accumulated_weight, norm_before_clip, active_count, status)`
 
-并发写入均在 `BEGIN IMMEDIATE` 事务中核对 `expected_lock_rev`，发生版本冲突返回 `409 Conflict`；重复 `idempotency_key` 且载荷哈希一致返回幂等回执；撤单或版本回滚操作原子更新账本状态并同步刷新内存累积器。
+并发写入均在 `BEGIN IMMEDIATE` 事务中核对 `expected_lock_rev`，发生版本冲突返回 `409 Conflict`；重复 `idempotency_key` 且载荷哈希一致返回幂等回执；撤单或版本回滚操作原子更新账本状态并同步刷新内存累积器。同一 `shard_id` 重试即使更换 `idempotency_key`，只要载荷哈希与已提交分片一致，也按幂等回执处理，不产生重复累积。
+
+## 4. 洪峰甄别、留用凭据与切分一致性契约
+
+1. **切分无关性**：协调器对外榜单（`ranking`/`top_machines`）与 `RetentionReport.digest` 必须只由当前规则版本下账本中全部 `ACTIVE` 记录集合决定；同一台账无论按单条、任意不规则微批、按工单/染缸哈希分片、乱序重排或多次同片重试提交，最终榜单的模型集合、名次、权重（`1e-12` 容差）与留用摘要指纹完全一致。回滚后迟到记录补录与撤单重算同样走全量重建，不得改变既有有效留用范围。
+2. **空锭洪峰**：`spindle_active=False`、`NaN/Inf`、哨兵值（如 `-999`）记录在接入层即零贡献掩码，不计入稳健统计与留用证据；空锭洪峰只影响掩码/审计计数。
+3. **单条污染 vs 整批偏差**：以稳定业务主键 `order_id` 为批次单位（不使用任意微切分边界）。单条或少数极端读数在正常批次中仅触发记录级 `DAMP`（阻尼系数 ∈ [`containment_floor`, 1] 并对极端轴 winsorize），不得据此剔除整个批次或机台；当批次内硬性极端（稳健 MAD-z ≥ `robust_z_hard` 或超过物理可行域 `physical_yarn_ne_max/physical_gsm_max`）占比 ≥ `batch_deviation_fraction` 时裁决 `BATCH_DEVIATION`，隔离该批偏差记录（处置为零贡献掩码 `BATCH_DEVIATION`），但同批中通过甄别 的可信记录仍保留。
+4. **新机保留凭据**：机台级留用结论输出 `retained/tier/evidence_lots/quarantined_lots/reason_codes`。`machine_catalog` 内机型为 `CATALOG`；目录外机型在存在 ≥ `new_model_min_evidence` 条经筛选存活、内部相对稳健离散度 ≤ `coherence_max_relative_spread` 且中位读数位于物理可行域的记录时，保留为 `NEW_PROVISIONAL` 并计入 `new_models_retained`；零存活证据或证据不连贯/越界的机型标记 `QUARANTINED`/`NO_EVIDENCE` 且不进入排序累积榜单。
+5. **性能不退化**：甄别为 O(N log N)（排序中位数/MAD）与 O(N) 裁决，额外峰值内存为 O(N)；`cli bench --items 400` 的耗时、`tracemalloc` 峰值与 `bytes_per_item < 8192` 线性约束保持原有量级，纯标准库依赖不变。

@@ -5,6 +5,7 @@ from __future__ import annotations
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import sqlite3
 from typing import Any
 from urllib.parse import urlparse
 
@@ -16,6 +17,7 @@ from textile_loom_select.mill_order_wal.contracts import (
     OptimisticLockConflictError,
     WalStorageError,
 )
+from textile_loom_select.retention_guard.contracts import RetentionError
 from textile_loom_select.warp_outlier_gate.contracts import StaleRuleEpochError
 from textile_loom_select.weave_score_accum.contracts import AccumulationError
 
@@ -26,6 +28,8 @@ REGISTERED_ROUTES: tuple[dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/retract-order", "summary": "撤销工单分片并重算排序榜单"},
     {"method": "POST", "path": "/api/v1/rules/rollback", "summary": "回滚选型规则版本并隔离历史累积"},
     {"method": "GET", "path": "/api/v1/probe/parity", "summary": "运行多工艺切分等价性与撤单校验"},
+    {"method": "POST", "path": "/api/v1/retention/evaluate", "summary": "对载荷执行洪峰甄别与新机留用凭据评估"},
+    {"method": "GET", "path": "/api/v1/retention/summary", "summary": "返回最近一次全量台账留用甄别摘要"},
 )
 
 
@@ -55,6 +59,26 @@ class TextileHttpDispatcher:
 
             if upper_method == "GET" and path == "/api/v1/probe/parity":
                 return HTTPStatus.OK.value, self.coordinator.run_parity_probe(count=20)
+
+            if upper_method == "GET" and path == "/api/v1/retention/summary":
+                return HTTPStatus.OK.value, {
+                    "retention": self.coordinator._retention_summary(),
+                }
+
+            if upper_method == "POST" and path == "/api/v1/retention/evaluate":
+                payload = self._parse_json_body(body_bytes)
+                records = payload.get("records")
+                if not isinstance(records, list):
+                    return HTTPStatus.BAD_REQUEST.value, {
+                        "error": "invalid_payload",
+                        "detail": "records 必须为列表",
+                    }
+                epoch = payload.get("rule_epoch")
+                result = self.coordinator.evaluate_retention_payload(
+                    records,
+                    rule_epoch=int(epoch) if epoch is not None else None,
+                )
+                return HTTPStatus.OK.value, result
 
             if upper_method == "POST" and path == "/api/v1/ingest-reduce":
                 payload = self._parse_json_body(body_bytes)
@@ -115,7 +139,9 @@ class TextileHttpDispatcher:
             StaleRuleEpochError,
             ReductionError,
             AccumulationError,
+            RetentionError,
             WalStorageError,
+            sqlite3.Error,
             ValueError,
             TypeError,
             json.JSONDecodeError,

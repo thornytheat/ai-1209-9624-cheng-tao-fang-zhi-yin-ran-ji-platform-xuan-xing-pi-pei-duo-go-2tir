@@ -20,6 +20,21 @@
     "softmax_temperature": 1.25,
     "std_floor": 1e-9
   },
+  "retention_guard": {
+    "robust_mad_scale": 1.4826,
+    "robust_z_soft": 5.0,
+    "robust_z_hard": 12.0,
+    "robust_clip_k": 8.0,
+    "mad_floor": 1e-6,
+    "relative_dev_ref_floor": 1.0,
+    "relative_deviation_guard": 0.5,
+    "physical_yarn_ne_max": 500.0,
+    "physical_gsm_max": 2000.0,
+    "batch_deviation_fraction": 0.6,
+    "containment_floor": 0.15,
+    "new_model_min_evidence": 1,
+    "coherence_max_relative_spread": 0.6
+  },
   "machine_catalog": [
     {
       "machine_model": "AJL-9100-AirJet",
